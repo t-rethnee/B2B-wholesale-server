@@ -3,6 +3,7 @@ const express = require('express')
 const cors = require('cors')
 const { MongoClient, ServerApiVersion } = require('mongodb');
 require('dotenv').config();
+const { ObjectId } = require('mongodb');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -106,6 +107,32 @@ app.get('/products-by-category/:category', async (req, res) => {
   }
 });
 
+// Get single product by ID
+app.get('/products/:id', async (req, res) => {
+  const id = req.params.id;
+  try {
+    const product = await productsCollection.findOne({ _id: new ObjectId(id) });
+    res.send(product);
+  } catch (err) {
+    res.status(500).send({ message: 'Error fetching product' });
+  }
+});
+
+// Purchase product (decrement main quantity)
+app.post('/purchase/:id', async (req, res) => {
+  const id = req.params.id;
+  const { quantityToBuy } = req.body;
+
+  try {
+    const result = await productsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $inc: { quantity: -quantityToBuy } } // decrement the quantity
+    );
+    res.send(result);
+  } catch (err) {
+    res.status(500).send({ message: 'Error during purchase' });
+  }
+});
 
 
 
