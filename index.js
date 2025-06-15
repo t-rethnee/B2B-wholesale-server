@@ -26,22 +26,33 @@ async function run() {
   try {
     await client.connect();
     console.log("MongoDB connected!");
+    const db = client.db('wholesaleB2B');
 
     const productsCollection = client.db('wholesaleB2B').collection('allproducts');
 
-    app.post('/products', async (req, res) => {
-      const product = req.body;
-      if (!product.email) {
-        return res.status(400).send({ message: 'Email is required to add a product' });
-      }
+       const cartCollection = db.collection('userCart');
 
-      try {
-        const result = await productsCollection.insertOne(product);
-        res.send(result);
-      } catch (error) {
-        res.status(500).send({ message: 'Failed to add product' });
-      }
-    });
+   app.post('/products', async (req, res) => {
+  const product = req.body;
+
+  if (!product.email) {
+    return res.status(400).send({ message: 'Email is required to add a product' });
+  }
+
+  // ✅ Ensure numeric fields are converted before saving
+  product.main_quantity = parseInt(product.main_quantity);
+  product.minimum_selling_quantity = parseInt(product.minimum_selling_quantity);
+  product.price = parseFloat(product.price);
+
+  try {
+    const result = await productsCollection.insertOne(product);
+    res.send(result);
+  } catch (error) {
+    console.error("❌ Error inserting product:", error);
+    res.status(500).send({ message: 'Failed to add product' });
+  }
+});
+
 
     app.get('/products', async (req, res) => {
       try {
@@ -66,7 +77,7 @@ async function run() {
       }
     });
 
-    // ✅ FIXED: Category route
+    //  FIXED: Category route
   app.get('/categories', async (req, res) => {
   try {
     const categories = await productsCollection.aggregate([
@@ -95,7 +106,7 @@ async function run() {
   }
 });
 
-// ✅ NEW: Products by Category route
+//  NEW: Products by Category route
 app.get('/products-by-category/:category', async (req, res) => {
   const category = decodeURIComponent(req.params.category);
   try {
@@ -121,16 +132,60 @@ app.get('/products/:id', async (req, res) => {
 // Purchase product (decrement main quantity)
 app.post('/purchase/:id', async (req, res) => {
   const id = req.params.id;
-  const { quantityToBuy } = req.body;
+  const { quantityToBuy, buyerEmail, buyerName } = req.body;
 
   try {
-    const result = await productsCollection.updateOne(
+    console.log("👉 Incoming Purchase Request", { id, quantityToBuy, buyerEmail, buyerName });
+
+    if (!quantityToBuy || quantityToBuy <= 0) {
+      return res.status(400).send({ message: "Invalid quantity to buy" });
+    }
+
+    const product = await productsCollection.findOne({ _id: new ObjectId(id) });
+    console.log("📦 Product Found:", product);
+
+    if (!product) {
+      return res.status(404).send({ message: "Product not found" });
+    }
+
+    const currentQuantity = typeof product.main_quantity === 'string'
+      ? parseInt(product.main_quantity)
+      : product.main_quantity;
+
+    if (currentQuantity < quantityToBuy) {
+      return res.status(400).send({ message: "Not enough quantity available" });
+    }
+
+    // ✅ Update product quantity
+    await productsCollection.updateOne(
       { _id: new ObjectId(id) },
-      { $inc: { quantity: -quantityToBuy } } // decrement the quantity
+      { $set: { main_quantity: currentQuantity - quantityToBuy } }
     );
-    res.send(result);
-  } catch (err) {
-    res.status(500).send({ message: 'Error during purchase' });
+
+    // ✅ Insert into userCart collection
+    const cartItem = {
+      productId: id,
+      buyerEmail,
+      buyerName,
+      boughtQuantity: quantityToBuy,
+      //date: new Date().toISOString(),
+      name: product.name,
+      brand: product.brand,
+      image: product.image,
+      description: product.short_description,
+      category: product.category,
+      date: new Date().toISOString(),
+minimum_buying_quantity: product.minimum_selling_quantity
+
+    };
+
+    const cartInsertResult = await cartCollection.insertOne(cartItem);
+    console.log("🛒 Cart item inserted:", cartInsertResult.insertedId);
+
+    res.send({ success: true, insertedId: cartInsertResult.insertedId });
+  } catch (error) {
+    console.error("❌ Error in /purchase route:", error);
+    res.status(500).send({ message: "Internal Server Error" });
   }
 });
 
@@ -138,12 +193,89 @@ app.post('/purchase/:id', async (req, res) => {
 
 
 
- // ✅ Home route
+
+// Fetch products bought by logged-in user
+// GET cart items route
+    app.get('/cart', async (req, res) => {
+      const email = req.query.email;
+      if (!email) {
+        return res.status(400).send({ message: 'Email query parameter is required' });
+      }
+      try {
+        const cartItems = await cartCollection.find({ buyerEmail: email }).toArray();
+        res.send(cartItems);
+      } catch (error) {
+        res.status(500).send({ message: 'Failed to fetch cart items' });
+      }
+    });
+
+
+
+app.delete('/cart/:id', async (req, res) => {
+      const cartId = req.params.id;
+
+      try {
+        const cartItem = await cartCollection.findOne({ _id: new ObjectId(cartId) });
+        if (!cartItem) return res.status(404).send({ message: 'Cart item not found' });
+
+        // Restore quantity to product
+        await productsCollection.updateOne(
+          { _id: new ObjectId(cartItem.productId) },
+          { $inc: { main_quantity: cartItem.boughtQuantity } }
+        );
+
+        // Delete from cart
+        const result = await cartCollection.deleteOne({ _id: new ObjectId(cartId) });
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ message: 'Failed to remove cart item' });
+      }
+    });
+
+
+
+// Update a product by ID
+app.put('/products/:id', async (req, res) => {
+  const id = req.params.id;
+  const updatedProduct = req.body;
+
+  try {
+    const result = await productsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          image: updatedProduct.image,
+          name: updatedProduct.name,
+          brand: updatedProduct.brand,
+          category: updatedProduct.category,
+          rating: updatedProduct.rating,
+          short_description: updatedProduct.short_description,
+          main_quantity: updatedProduct.main_quantity,
+          minimum_selling_quantity: updatedProduct.minimum_selling_quantity,
+        }
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ message: 'Product not found' });
+    }
+
+    res.send({ message: 'Product updated successfully' });
+  } catch (error) {
+    console.error('Error updating product:', error);
+    res.status(500).send({ message: 'Failed to update product' });
+  }
+});
+
+
+
+
+ //  Home route
     app.get('/', (req, res) => {
       res.send('b2b wholesale cooking');
     });
 
-    // ✅ ✅ Start server **after** routes are ready
+    //  Start server **after** routes are ready
     app.listen(port, () => {
       console.log(`b2b wholesale server is running on port ${port}`);
     });
