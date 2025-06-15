@@ -39,7 +39,7 @@ async function run() {
     return res.status(400).send({ message: 'Email is required to add a product' });
   }
 
-  // ✅ Ensure numeric fields are converted before saving
+  //  Ensure numeric fields are converted before saving
   product.main_quantity = parseInt(product.main_quantity);
   product.minimum_selling_quantity = parseInt(product.minimum_selling_quantity);
   product.price = parseFloat(product.price);
@@ -77,6 +77,7 @@ async function run() {
       }
     });
 
+    
     //  FIXED: Category route
   app.get('/categories', async (req, res) => {
   try {
@@ -94,7 +95,7 @@ async function run() {
       },
       {
         $sort: {
-          category: 1 // 🔁 ASCENDING order (A-Z)
+          category: 1 //  ASCENDING order (A-Z)
         }
       }
     ]).toArray();
@@ -135,14 +136,14 @@ app.post('/purchase/:id', async (req, res) => {
   const { quantityToBuy, buyerEmail, buyerName } = req.body;
 
   try {
-    console.log("👉 Incoming Purchase Request", { id, quantityToBuy, buyerEmail, buyerName });
+    console.log(" Incoming Purchase Request", { id, quantityToBuy, buyerEmail, buyerName });
 
     if (!quantityToBuy || quantityToBuy <= 0) {
       return res.status(400).send({ message: "Invalid quantity to buy" });
     }
 
     const product = await productsCollection.findOne({ _id: new ObjectId(id) });
-    console.log("📦 Product Found:", product);
+    console.log(" Product Found:", product);
 
     if (!product) {
       return res.status(404).send({ message: "Product not found" });
@@ -156,13 +157,13 @@ app.post('/purchase/:id', async (req, res) => {
       return res.status(400).send({ message: "Not enough quantity available" });
     }
 
-    // ✅ Update product quantity
+    //  Update product quantity
     await productsCollection.updateOne(
       { _id: new ObjectId(id) },
       { $set: { main_quantity: currentQuantity - quantityToBuy } }
     );
 
-    // ✅ Insert into userCart collection
+    //  Insert into userCart collection
     const cartItem = {
       productId: id,
       buyerEmail,
@@ -180,11 +181,11 @@ minimum_buying_quantity: product.minimum_selling_quantity
     };
 
     const cartInsertResult = await cartCollection.insertOne(cartItem);
-    console.log("🛒 Cart item inserted:", cartInsertResult.insertedId);
+    console.log(" Cart item inserted:", cartInsertResult.insertedId);
 
     res.send({ success: true, insertedId: cartInsertResult.insertedId });
   } catch (error) {
-    console.error("❌ Error in /purchase route:", error);
+    console.error(" Error in /purchase route:", error);
     res.status(500).send({ message: "Internal Server Error" });
   }
 });
