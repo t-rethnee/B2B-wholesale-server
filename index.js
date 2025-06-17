@@ -79,6 +79,7 @@ app.get('/products', verifyToken, async (req, res) => {
   }
 });
 
+
     app.get('/my-products', verifyToken, async (req, res) => {
   const email = req.query.email;
 
@@ -124,6 +125,7 @@ app.get('/products', verifyToken, async (req, res) => {
     res.status(500).send({ message: 'Internal Server Error' });
   }
 });
+
 
 //  NEW: Products by Category route
 app.get('/products-by-category/:category', async (req, res) => {
@@ -243,7 +245,7 @@ app.delete('/cart/:id', verifyToken, async (req, res) => {
       return res.status(404).send({ message: 'Cart item not found' });
     }
 
-    // 🛡️ Ensure only the buyer can remove their own cart item
+    //  Ensure only the buyer can remove their own cart item
     if (req.user.email !== cartItem.buyerEmail) {
       return res.status(403).send({ message: 'Forbidden - Not your cart item' });
     }
