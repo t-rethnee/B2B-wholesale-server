@@ -10,9 +10,9 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 
-// ✅ Firebase Admin
+//  Firebase Admin
 // index.js
-const admin = require('./firebase/firebaseAdmin'); // ✅ This is enough
+const admin = require('./firebase/firebaseAdmin'); //  This is enough
 
 // var serviceAccount = require("./firebase-admins-server-key.json");
 
@@ -20,7 +20,7 @@ const admin = require('./firebase/firebaseAdmin'); // ✅ This is enough
 //   credential: admin.credential.cert(serviceAccount)
 // });
 
-// ✅ JWT Middleware
+//  JWT Middleware
 const verifyToken = require('./middleware/verifyToken');
 
 // MongoDB connection
