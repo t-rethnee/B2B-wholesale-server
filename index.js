@@ -1,9 +1,7 @@
-// index.js
-const express = require('express')
-const cors = require('cors')
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const express = require('express');
+const cors = require('cors');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 require('dotenv').config();
-const { ObjectId } = require('mongodb');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -12,6 +10,20 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 
+// ✅ Firebase Admin
+// index.js
+const admin = require('./firebase/firebaseAdmin'); // ✅ This is enough
+
+// var serviceAccount = require("./firebase-admins-server-key.json");
+
+// admin.initializeApp({
+//   credential: admin.credential.cert(serviceAccount)
+// });
+
+// ✅ JWT Middleware
+const verifyToken = require('./middleware/verifyToken');
+
+// MongoDB connection
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.w9jdjho.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
 const client = new MongoClient(uri, {
@@ -22,9 +34,10 @@ const client = new MongoClient(uri, {
   }
 });
 
+
 async function run() {
   try {
-    await client.connect();
+   // await client.connect();
     console.log("MongoDB connected!");
     const db = client.db('wholesaleB2B');
 
@@ -32,50 +45,55 @@ async function run() {
 
        const cartCollection = db.collection('userCart');
 
-   app.post('/products', async (req, res) => {
+   app.post('/products', verifyToken, async (req, res) => {
   const product = req.body;
 
-  if (!product.email) {
-    return res.status(400).send({ message: 'Email is required to add a product' });
+  // 🛡️ Check for valid email in token and body match
+  if (!req.user?.email || req.user.email !== product.email) {
+    return res.status(403).send({ message: 'Forbidden - Email mismatch or missing' });
   }
 
-  //  Ensure numeric fields are converted before saving
+  // ✅ Convert numeric fields before inserting
   product.main_quantity = parseInt(product.main_quantity);
   product.minimum_selling_quantity = parseInt(product.minimum_selling_quantity);
   product.price = parseFloat(product.price);
 
   try {
     const result = await productsCollection.insertOne(product);
-    res.send(result);
+    res.send({ insertedId: result.insertedId });
   } catch (error) {
-    console.error("❌ Error inserting product:", error);
+    console.error(" Error inserting product:", error);
     res.status(500).send({ message: 'Failed to add product' });
   }
 });
 
 
-    app.get('/products', async (req, res) => {
-      try {
-        const products = await productsCollection.find().toArray();
-        res.send(products);
-      } catch (err) {
-        res.status(500).send({ message: 'Failed to fetch products' });
-      }
-    });
 
-    app.get('/my-products', async (req, res) => {
-      const email = req.query.email;
-      if (!email) {
-        return res.status(400).send({ message: 'Email is required' });
-      }
+    // Secure /products route with verifyToken middleware
+app.get('/products', verifyToken, async (req, res) => {
+  try {
+    const products = await productsCollection.find().toArray();
+    res.send(products);
+  } catch (err) {
+    res.status(500).send({ message: 'Failed to fetch products' });
+  }
+});
 
-      try {
-        const products = await productsCollection.find({ email }).toArray();
-        res.send(products);
-      } catch (err) {
-        res.status(500).send({ message: 'Failed to fetch user products' });
-      }
-    });
+    app.get('/my-products', verifyToken, async (req, res) => {
+  const email = req.query.email;
+
+  if (req.user.email !== email) {
+    return res.status(403).send({ message: 'Forbidden - Email mismatch' });
+  }
+
+  try {
+    const products = await productsCollection.find({ email }).toArray();
+    res.send(products);
+  } catch (err) {
+    res.status(500).send({ message: 'Failed to fetch user products' });
+  }
+});
+
 
     
     //  FIXED: Category route
@@ -197,41 +215,54 @@ minimum_buying_quantity: product.minimum_selling_quantity
 
 // Fetch products bought by logged-in user
 // GET cart items route
-    app.get('/cart', async (req, res) => {
-      const email = req.query.email;
-      if (!email) {
-        return res.status(400).send({ message: 'Email query parameter is required' });
-      }
-      try {
-        const cartItems = await cartCollection.find({ buyerEmail: email }).toArray();
-        res.send(cartItems);
-      } catch (error) {
-        res.status(500).send({ message: 'Failed to fetch cart items' });
-      }
-    });
+   // ✅ Secure: Fetch cart items for logged-in user only
+app.get('/cart', verifyToken, async (req, res) => {
+  const email = req.query.email;
 
+  if (!email || req.user.email !== email) {
+    return res.status(403).send({ message: 'Forbidden - Email mismatch or missing' });
+  }
 
+  try {
+    const cartItems = await cartCollection.find({ buyerEmail: email }).toArray();
+    res.send(cartItems);
+  } catch (error) {
+    console.error('Error fetching cart items:', error);
+    res.status(500).send({ message: 'Failed to fetch cart items' });
+  }
+});
 
-app.delete('/cart/:id', async (req, res) => {
-      const cartId = req.params.id;
+// ✅ Secure: Remove cart item and restore quantity
+app.delete('/cart/:id', verifyToken, async (req, res) => {
+  const cartId = req.params.id;
 
-      try {
-        const cartItem = await cartCollection.findOne({ _id: new ObjectId(cartId) });
-        if (!cartItem) return res.status(404).send({ message: 'Cart item not found' });
+  try {
+    const cartItem = await cartCollection.findOne({ _id: new ObjectId(cartId) });
 
-        // Restore quantity to product
-        await productsCollection.updateOne(
-          { _id: new ObjectId(cartItem.productId) },
-          { $inc: { main_quantity: cartItem.boughtQuantity } }
-        );
+    if (!cartItem) {
+      return res.status(404).send({ message: 'Cart item not found' });
+    }
 
-        // Delete from cart
-        const result = await cartCollection.deleteOne({ _id: new ObjectId(cartId) });
-        res.send(result);
-      } catch (error) {
-        res.status(500).send({ message: 'Failed to remove cart item' });
-      }
-    });
+    // 🛡️ Ensure only the buyer can remove their own cart item
+    if (req.user.email !== cartItem.buyerEmail) {
+      return res.status(403).send({ message: 'Forbidden - Not your cart item' });
+    }
+
+    // Restore quantity in products collection
+    await productsCollection.updateOne(
+      { _id: new ObjectId(cartItem.productId) },
+      { $inc: { main_quantity: cartItem.boughtQuantity } }
+    );
+
+    // Delete cart item
+    const result = await cartCollection.deleteOne({ _id: new ObjectId(cartId) });
+    res.send(result);
+  } catch (error) {
+    console.error('Error deleting cart item:', error);
+    res.status(500).send({ message: 'Failed to remove cart item' });
+  }
+});
+
 
 
 

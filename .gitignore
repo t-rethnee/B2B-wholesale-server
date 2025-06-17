@@ -1,2 +1,4 @@
 node_modules
 .env
+firebase-admins-server-key.json
+.vercel
