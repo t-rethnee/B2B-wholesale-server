@@ -48,12 +48,12 @@ async function run() {
    app.post('/products', verifyToken, async (req, res) => {
   const product = req.body;
 
-  // 🛡️ Check for valid email in token and body match
+  //  Check for valid email in token and body match
   if (!req.user?.email || req.user.email !== product.email) {
     return res.status(403).send({ message: 'Forbidden - Email mismatch or missing' });
   }
 
-  // ✅ Convert numeric fields before inserting
+  //  Convert numeric fields before inserting
   product.main_quantity = parseInt(product.main_quantity);
   product.minimum_selling_quantity = parseInt(product.minimum_selling_quantity);
   product.price = parseFloat(product.price);
@@ -215,7 +215,7 @@ minimum_buying_quantity: product.minimum_selling_quantity
 
 // Fetch products bought by logged-in user
 // GET cart items route
-   // ✅ Secure: Fetch cart items for logged-in user only
+   //  Secure: Fetch cart items for logged-in user only
 app.get('/cart', verifyToken, async (req, res) => {
   const email = req.query.email;
 
@@ -232,7 +232,7 @@ app.get('/cart', verifyToken, async (req, res) => {
   }
 });
 
-// ✅ Secure: Remove cart item and restore quantity
+//  Secure: Remove cart item and restore quantity
 app.delete('/cart/:id', verifyToken, async (req, res) => {
   const cartId = req.params.id;
 
